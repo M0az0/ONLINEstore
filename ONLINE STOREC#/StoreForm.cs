@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -107,6 +107,17 @@ namespace SimpleStore
             btnClearCart = new Button { Text = "🗑️ Clear", Location = new Point(740, 500), Size = new Size(220, 40), BackColor = Color.FromArgb(244, 67, 54), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Arial", 12, FontStyle.Bold) };
             btnClearCart.Click += BtnClearCart_Click;
             this.Controls.Add(btnClearCart);
+
+            // تعطيل أزرار السلة للضيف
+            UpdateCartButtonsVisibility();
+        }
+
+        private void UpdateCartButtonsVisibility()
+        {
+            bool isLoggedIn = (currentUser != "Guest");
+            btnAddToCart.Enabled = isLoggedIn;
+            btnCheckout.Enabled = isLoggedIn;
+            btnClearCart.Enabled = isLoggedIn;
         }
 
         private void BtnRegister_Click(object sender, EventArgs e)
@@ -154,7 +165,19 @@ namespace SimpleStore
             if (btnLogin.Text == "Logout")
             {
                 var r = MessageBox.Show("Are you sure you want to logout?\nهل تريد تسجيل الخروج؟", "Confirm Logout", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                if (r == DialogResult.Yes) { currentUser = "Guest"; isAdmin = false; lblUser.Text = "👤 Guest"; btnAdminPanel.Visible = false; btnLogin.Text = "Login"; btnRegister.Visible = true; MessageBox.Show("Logged out successfully!\nتم تسجيل الخروج بنجاح!", "Logout", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                if (r == DialogResult.Yes)
+                {
+                    currentUser = "Guest";
+                    isAdmin = false;
+                    lblUser.Text = "👤 Guest";
+                    btnAdminPanel.Visible = false;
+                    btnLogin.Text = "Login";
+                    btnRegister.Visible = true;
+                    cart.Clear();
+                    UpdateCart();
+                    UpdateCartButtonsVisibility();
+                    MessageBox.Show("Logged out successfully!\nتم تسجيل الخروج بنجاح!", "Logout", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
                 return;
             }
 
@@ -179,7 +202,15 @@ namespace SimpleStore
                 string u = txt1.Text, p = txt2.Text;
                 bool success = false;
                 foreach (User user in users) { if (user.Username == u && user.Password == p) { currentUser = u; isAdmin = user.IsAdmin; success = true; break; } }
-                if (success) { lblUser.Text = "👤 " + currentUser + (isAdmin ? " (Admin)" : ""); btnAdminPanel.Visible = isAdmin; btnLogin.Text = "Logout"; btnRegister.Visible = false; MessageBox.Show($"Welcome {currentUser}! 🎉\nمرحباً {currentUser}!\n\n{(isAdmin ? "Admin access granted" : "")}", "Login Success", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                if (success)
+                {
+                    lblUser.Text = "👤 " + currentUser + (isAdmin ? " (Admin)" : "");
+                    btnAdminPanel.Visible = isAdmin;
+                    btnLogin.Text = "Logout";
+                    btnRegister.Visible = false;
+                    UpdateCartButtonsVisibility();
+                    MessageBox.Show($"Welcome {currentUser}! 🎉\nمرحباً {currentUser}!\n\n{(isAdmin ? "Admin access granted" : "")}", "Login Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
                 else { MessageBox.Show("Invalid username or password!\nاسم مستخدم أو كلمة مرور خاطئة!", "Login Failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             }
         }
@@ -194,10 +225,32 @@ namespace SimpleStore
 
         private void BtnAddToCart_Click(object sender, EventArgs e)
         {
-            if (listProducts.SelectedIndex < 0) { MessageBox.Show("Please select a product first!\nالرجاء اختيار منتج أولاً!", "No Selection", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            // التحقق من تسجيل الدخول
+            if (currentUser == "Guest")
+            {
+                MessageBox.Show(
+                    "Please login first to add items to cart!\nالرجاء تسجيل الدخول أولاً لإضافة المنتجات!",
+                    "Login Required",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
+            }
+
+            if (listProducts.SelectedIndex < 0)
+            {
+                MessageBox.Show("Please select a product first!\nالرجاء اختيار منتج أولاً!", "No Selection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             Product sp = products[listProducts.SelectedIndex];
             int q = (int)numQuantity.Value;
-            if (q > sp.Stock) { MessageBox.Show($"Not enough stock! Only {sp.Stock} available.\nالمخزون غير كافٍ! فقط {sp.Stock} متاح.", "Insufficient Stock", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+            if (q > sp.Stock)
+            {
+                MessageBox.Show($"Not enough stock! Only {sp.Stock} available.\nالمخزون غير كافٍ! فقط {sp.Stock} متاح.", "Insufficient Stock", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             bool found = false;
             foreach (CartItem item in cart) { if (item.ProductInfo.Id == sp.Id) { item.Quantity += q; found = true; break; } }
             if (!found) cart.Add(new CartItem(sp, q));
@@ -207,11 +260,35 @@ namespace SimpleStore
 
         private void BtnCheckout_Click(object sender, EventArgs e)
         {
-            if (cart.Count == 0) { MessageBox.Show("Your cart is empty!\nسلتك فارغة!", "Empty Cart", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            // التحقق من تسجيل الدخول
+            if (currentUser == "Guest")
+            {
+                MessageBox.Show(
+                    "Please login first to checkout!\nالرجاء تسجيل الدخول أولاً لإتمام الشراء!",
+                    "Login Required",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
+            }
+
+            if (cart.Count == 0)
+            {
+                MessageBox.Show("Your cart is empty!\nسلتك فارغة!", "Empty Cart", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             double t = CalculateTotal();
             string s = $"📋 Order Summary\n\nCustomer: {currentUser}\nItems: {cart.Count}\nTotal: ${t:F2}\n\nConfirm purchase?";
             var r = MessageBox.Show(s, "Checkout", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (r == DialogResult.Yes) { foreach (CartItem item in cart) item.ProductInfo.Stock -= item.Quantity; MessageBox.Show($"✅ Order completed successfully!\nTotal: ${t:F2}\nThank you for shopping!\n\nتم الطلب بنجاح!\nشكراً لتسوقك معنا!", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information); cart.Clear(); UpdateCart(); LoadProducts(); }
+            if (r == DialogResult.Yes)
+            {
+                foreach (CartItem item in cart) item.ProductInfo.Stock -= item.Quantity;
+                MessageBox.Show($"✅ Order completed successfully!\nTotal: ${t:F2}\nThank you for shopping!\n\nتم الطلب بنجاح!\nشكراً لتسوقك معنا!", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                cart.Clear();
+                UpdateCart();
+                LoadProducts();
+            }
         }
 
         private void BtnClearCart_Click(object sender, EventArgs e)
